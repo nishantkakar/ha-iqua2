@@ -1,0 +1,84 @@
+blueprint:
+  name: iQua2 Emergency Leak & Continuous Flow Water Shutoff
+  description: >
+    Automatically closes your iQua2 whole-house water shutoff valve (Whirlpool,
+    EcoWater, Rheem, NorthStar) and sends an urgent notification whenever any
+    water leak sensor detects moisture—or when the softener's built-in
+    continuous flow monitor triggers.
+  domain: automation
+  input:
+    shutoff_valve:
+      name: Whole-House Water Shutoff Valve
+      description: Select the iQua2 Water Shutoff Valve entity.
+      selector:
+        entity:
+          filter:
+            - domain: valve
+              device_class: water
+    leak_sensors:
+      name: Water Leak Sensors
+      description: >
+        Select one or more moisture/leak binary sensors (e.g., Zigbee/Z-Wave/Matter
+        floor sensors, or the softener's own Continuous flow / leak alert sensor).
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class: moisture
+    only_when_away:
+      name: Restrict Continuous-Flow Shutoff to Away Mode (Optional)
+      description: >
+        Optional boolean/presence entity (e.g. input_boolean.vacation_mode). If
+        set, the valve only auto-closes when this entity is ON. Leave blank to
+        always shut off water immediately on any leak trigger.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain:
+                - input_boolean
+                - binary_sensor
+    notify_device:
+      name: Mobile App Device to Notify (Optional)
+      description: Device to receive an emergency push notification when water is shut off.
+      default: ""
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+
+mode: single
+max_exceeded: silent
+
+trigger:
+  - platform: state
+    entity_id: !input leak_sensors
+    to: "on"
+
+variables:
+  away_gate: !input only_when_away
+  mobile_target: !input notify_device
+  triggered_name: "{{ trigger.to_state.name if trigger.to_state else 'Leak Sensor' }}"
+
+condition:
+  - condition: template
+    value_template: >
+      {{ away_gate == '' or is_state(away_gate, 'on') }}
+
+action:
+  - action: valve.close_valve
+    target:
+      entity_id: !input shutoff_valve
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ mobile_target != '' }}"
+        sequence:
+          - domain: mobile_app
+            type: notify
+            device_id: !input notify_device
+            title: "EMERGENCY: House Water Shut Off"
+            message: >
+              Water leak detected by {{ triggered_name }}. Closing the iQua2
+              whole-house water shutoff valve now.

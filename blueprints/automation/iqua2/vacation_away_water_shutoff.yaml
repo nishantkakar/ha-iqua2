@@ -1,0 +1,84 @@
+blueprint:
+  name: iQua2 Vacation / Extended Away Water Valve Control
+  description: >
+    Automatically closes your iQua2 whole-house water shutoff valve when Vacation
+    Mode turns on (waiting safely if a softener regeneration cycle is currently
+    running) and optionally re-opens the valve when you return home.
+  domain: automation
+  input:
+    shutoff_valve:
+      name: Whole-House Water Shutoff Valve
+      selector:
+        entity:
+          filter:
+            - domain: valve
+              device_class: water
+    vacation_toggle:
+      name: Vacation / Extended Away Toggle
+      description: An input_boolean or binary_sensor that turns ON during vacation.
+      selector:
+        entity:
+          filter:
+            - domain:
+                - input_boolean
+                - binary_sensor
+    regenerating_sensor:
+      name: Softener Regenerating Binary Sensor (Optional)
+      description: >
+        If provided, waits for any active regeneration cycle to finish before
+        closing the main water valve.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class: running
+    reopen_on_return:
+      name: Automatically Re-open Valve When Vacation Mode Turns Off
+      default: true
+      selector:
+        boolean:
+
+mode: restart
+
+trigger:
+  - platform: state
+    entity_id: !input vacation_toggle
+    to: "on"
+    id: away_started
+  - platform: state
+    entity_id: !input vacation_toggle
+    to: "off"
+    id: returned_home
+
+variables:
+  regen_entity: !input regenerating_sensor
+  should_reopen: !input reopen_on_return
+
+action:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: away_started
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ regen_entity != '' and is_state(regen_entity, 'on') }}"
+            then:
+              - wait_for_trigger:
+                  - platform: state
+                    entity_id: !input regenerating_sensor
+                    to: "off"
+                timeout: "02:30:00"
+          - action: valve.close_valve
+            target:
+              entity_id: !input shutoff_valve
+      - conditions:
+          - condition: trigger
+            id: returned_home
+          - condition: template
+            value_template: "{{ should_reopen }}"
+        sequence:
+          - action: valve.open_valve
+            target:
+              entity_id: !input shutoff_valve

@@ -1,0 +1,12 @@
+{
+  "domain": "iqua2",
+  "name": "iQua2 Water Softener & Shutoff Valve",
+  "codeowners": ["@nishantkakar"],
+  "config_flow": true,
+  "documentation": "https://github.com/nishantkakar/ha-iqua2",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/nishantkakar/ha-iqua2/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

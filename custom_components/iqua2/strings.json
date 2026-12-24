@@ -1,0 +1,197 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect iQua2 Water Softener",
+        "description": "Sign in with the same email and password you use in the iQua2, MyIqua, or Hydrolink mobile/web app.",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "region": "Cloud Platform"
+        }
+      },
+      "login_code": {
+        "title": "Enter Verification Code",
+        "description": "A one-time verification code was emailed to {email}. Enter it below to complete setup.",
+        "data": {
+          "verification_code": "Verification Code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate iQua2",
+        "description": "Please enter the updated password for {email}.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the iQua2 cloud service.",
+      "invalid_auth": "Invalid email or password.",
+      "invalid_verification_code": "Invalid or expired verification code.",
+      "rate_limited": "Cloud rate limit reached. Please wait a minute and try again.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This account is already configured.",
+      "no_devices": "No water treatment devices were found on this account.",
+      "reauth_successful": "Re-authentication was successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "iQua2 Options",
+        "data": {
+          "scan_interval_minutes": "Polling interval (minutes)",
+          "live_stream_seconds": "On-demand Live Flow Stream duration (seconds)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "valve": {
+      "water_shutoff_valve": {
+        "name": "Water shutoff valve"
+      }
+    },
+    "sensor": {
+      "total_water_used": {
+        "name": "Total water used"
+      },
+      "water_used_today": {
+        "name": "Water used today"
+      },
+      "avg_daily_water_use": {
+        "name": "Average daily water use"
+      },
+      "treated_water_available": {
+        "name": "Treated water available"
+      },
+      "current_water_flow": {
+        "name": "Current water flow"
+      },
+      "peak_water_flow": {
+        "name": "Peak water flow"
+      },
+      "capacity_remaining": {
+        "name": "Softening capacity remaining"
+      },
+      "salt_level": {
+        "name": "Salt level"
+      },
+      "out_of_salt_days": {
+        "name": "Estimated out-of-salt days"
+      },
+      "water_hardness": {
+        "name": "Inlet water hardness"
+      },
+      "water_shutoff_valve_status": {
+        "name": "Shutoff valve status",
+        "state": {
+          "open": "Open",
+          "close": "Closed",
+          "manual": "Manual override",
+          "not_installed": "Not installed",
+          "unknown": "Unknown",
+          "error": "Valve fault"
+        }
+      },
+      "recharge_state": {
+        "name": "Recharge state"
+      },
+      "days_since_last_regeneration": {
+        "name": "Days since last regeneration"
+      },
+      "total_regenerations": {
+        "name": "Total regenerations"
+      },
+      "avg_days_between_regenerations": {
+        "name": "Average days between regenerations"
+      },
+      "avg_salt_per_regeneration": {
+        "name": "Average salt per regeneration"
+      },
+      "total_salt_used": {
+        "name": "Total salt used"
+      },
+      "days_in_operation": {
+        "name": "Days in operation"
+      },
+      "power_outages": {
+        "name": "Power outages"
+      },
+      "wifi_rssi": {
+        "name": "Wi-Fi signal strength"
+      }
+    },
+    "binary_sensor": {
+      "leak_alert": {
+        "name": "Continuous flow / leak alert"
+      },
+      "low_salt_alert": {
+        "name": "Low salt alert"
+      },
+      "excessive_water_use_alert": {
+        "name": "Excessive water use alert"
+      },
+      "resin_maintenance_alert": {
+        "name": "Resin / cleanser maintenance alert"
+      },
+      "water_shutoff_valve_fault": {
+        "name": "Shutoff valve fault"
+      },
+      "system_error": {
+        "name": "System error"
+      },
+      "audible_alarm": {
+        "name": "Audible alarm"
+      },
+      "is_regenerating": {
+        "name": "Regenerating"
+      },
+      "cloud_connected": {
+        "name": "Cloud connection"
+      }
+    },
+    "button": {
+      "regenerate_now": {
+        "name": "Regenerate now"
+      },
+      "schedule_regeneration": {
+        "name": "Schedule regeneration"
+      },
+      "cancel_scheduled_regeneration": {
+        "name": "Cancel scheduled regeneration"
+      }
+    },
+    "switch": {
+      "live_flow_stream": {
+        "name": "Live flow stream"
+      }
+    },
+    "select": {
+      "efficiency_mode": {
+        "name": "Efficiency mode"
+      },
+      "salt_type": {
+        "name": "Salt type"
+      },
+      "regeneration_time": {
+        "name": "Scheduled regeneration time"
+      },
+      "max_days_between_recharges": {
+        "name": "Maximum days between recharges"
+      },
+      "flow_monitor_alert_rate": {
+        "name": "Continuous flow alert threshold"
+      },
+      "flow_monitor_alert_time": {
+        "name": "Continuous flow alert duration"
+      },
+      "feature_97_percent": {
+        "name": "97% recharge feature"
+      }
+    }
+  }
+}
