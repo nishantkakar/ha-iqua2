@@ -1,4 +1,4 @@
-"""Config flow and Options flow for iQua2 Water Softener & Shutoff Valve."""
+"""Config flow, Reconfigure flow, and Options flow for iQua2 Water Softener & Shutoff Valve."""
 
 from __future__ import annotations
 
@@ -29,11 +29,13 @@ from ._lib import (
 )
 from .const import (
     CONF_ACCESS_TOKEN,
+    CONF_ALWAYS_ON_WEBSOCKET,
     CONF_LIVE_STREAM_SECONDS,
     CONF_REFRESH_TOKEN,
     CONF_REGION,
     CONF_SCAN_INTERVAL_MINUTES,
     CONF_USER_ID,
+    DEFAULT_ALWAYS_ON_WEBSOCKET,
     DEFAULT_LIVE_STREAM_SECONDS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
@@ -48,7 +50,7 @@ CONF_VERIFICATION_CODE = "verification_code"
 
 
 class Iqua2ConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for iQua2 Water Softener & Shutoff Valve."""
+    """Handle config, reauth, and reconfigure flows for iQua2."""
 
     VERSION = 1
 
@@ -56,8 +58,9 @@ class Iqua2ConfigFlow(ConfigFlow, domain=DOMAIN):
         self._pending_email: str = ""
         self._pending_password: str = ""
         self._pending_region: str = ApiRegion.IQUA2.value
+        self._pending_always_on_ws: bool = DEFAULT_ALWAYS_ON_WEBSOCKET
         self._login_code_token: str = ""
-        self._reauth_entry: ConfigEntry | None = None
+        self._target_entry: ConfigEntry | None = None
 
     @staticmethod
     @callback
@@ -80,14 +83,15 @@ class Iqua2ConfigFlow(ConfigFlow, domain=DOMAIN):
             CONF_EMAIL: self._pending_email,
             CONF_PASSWORD: self._pending_password,
             CONF_REGION: self._pending_region,
+            CONF_ALWAYS_ON_WEBSOCKET: self._pending_always_on_ws,
             CONF_ACCESS_TOKEN: tokens.access_token,
             CONF_REFRESH_TOKEN: tokens.refresh_token,
             CONF_USER_ID: tokens.user_id,
         }
 
-        if self._reauth_entry is not None:
+        if self._target_entry is not None:
             return self.async_update_reload_and_abort(
-                self._reauth_entry,
+                self._target_entry,
                 data_updates=entry_data,
             )
 
@@ -103,7 +107,15 @@ class Iqua2ConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         title = str(model_name) if len(devices) == 1 else f"iQua2 ({self._pending_email})"
 
-        return self.async_create_entry(title=title, data=entry_data)
+        return self.async_create_entry(
+            title=title,
+            data=entry_data,
+            options={
+                CONF_SCAN_INTERVAL_MINUTES: DEFAULT_SCAN_INTERVAL_MINUTES,
+                CONF_LIVE_STREAM_SECONDS: DEFAULT_LIVE_STREAM_SECONDS,
+                CONF_ALWAYS_ON_WEBSOCKET: self._pending_always_on_ws,
+            },
+        )
 
     async def async_step_user(
         self,
@@ -116,6 +128,9 @@ class Iqua2ConfigFlow(ConfigFlow, domain=DOMAIN):
             self._pending_email = user_input[CONF_EMAIL].strip()
             self._pending_password = user_input[CONF_PASSWORD]
             self._pending_region = user_input.get(CONF_REGION, ApiRegion.IQUA2.value)
+            self._pending_always_on_ws = bool(
+                user_input.get(CONF_ALWAYS_ON_WEBSOCKET, DEFAULT_ALWAYS_ON_WEBSOCKET)
+            )
 
             client = Iqua2Client(
                 email=self._pending_email,
@@ -144,9 +159,62 @@ class Iqua2ConfigFlow(ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_EMAIL, default=self._pending_email): str,
                 vol.Required(CONF_PASSWORD): str,
                 vol.Required(CONF_REGION, default=self._pending_region): vol.In(REGION_LABELS),
+                vol.Optional(
+                    CONF_ALWAYS_ON_WEBSOCKET, default=self._pending_always_on_ws
+                ): bool,
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+
+    async def async_step_reconfigure(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Allow users to update email, password, or cloud platform via ⋮ -> Reconfigure."""
+        self._target_entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            self._pending_email = user_input[CONF_EMAIL].strip()
+            self._pending_password = user_input[CONF_PASSWORD]
+            self._pending_region = user_input.get(CONF_REGION, ApiRegion.IQUA2.value)
+            self._pending_always_on_ws = bool(
+                self._target_entry.options.get(
+                    CONF_ALWAYS_ON_WEBSOCKET,
+                    self._target_entry.data.get(
+                        CONF_ALWAYS_ON_WEBSOCKET, DEFAULT_ALWAYS_ON_WEBSOCKET
+                    ),
+                )
+            )
+            client = Iqua2Client(
+                email=self._pending_email,
+                password=self._pending_password,
+                region=self._pending_region,
+                session=async_get_clientsession(self.hass),
+            )
+            try:
+                tokens = await client.login()
+                return await self._async_finalize_login(client, tokens)
+            except Iqua2LoginCodeRequiredError as code_req:
+                self._login_code_token = code_req.login_code_token
+                return await self.async_step_login_code()
+            except Iqua2AuthError:
+                errors["base"] = "invalid_auth"
+            except Iqua2RateLimitError:
+                errors["base"] = "rate_limited"
+            except (Iqua2ConnectionError, Iqua2Error):
+                errors["base"] = "cannot_connect"
+
+        cur_email = str(self._target_entry.data.get(CONF_EMAIL, ""))
+        cur_region = str(self._target_entry.data.get(CONF_REGION, ApiRegion.IQUA2.value))
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_EMAIL, default=cur_email): str,
+                vol.Required(CONF_PASSWORD): str,
+                vol.Required(CONF_REGION, default=cur_region): vol.In(REGION_LABELS),
+            }
+        )
+        return self.async_show_form(step_id="reconfigure", data_schema=schema, errors=errors)
 
     async def async_step_login_code(
         self,
@@ -186,9 +254,12 @@ class Iqua2ConfigFlow(ConfigFlow, domain=DOMAIN):
         entry_data: Mapping[str, Any],
     ) -> ConfigFlowResult:
         """Trigger re-authentication when password or token becomes invalid."""
-        self._reauth_entry = self._get_reauth_entry()
+        self._target_entry = self._get_reauth_entry()
         self._pending_email = str(entry_data.get(CONF_EMAIL, ""))
         self._pending_region = str(entry_data.get(CONF_REGION, ApiRegion.IQUA2.value))
+        self._pending_always_on_ws = bool(
+            entry_data.get(CONF_ALWAYS_ON_WEBSOCKET, DEFAULT_ALWAYS_ON_WEBSOCKET)
+        )
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
@@ -227,7 +298,7 @@ class Iqua2ConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class Iqua2OptionsFlow(OptionsFlow):
-    """Handle configurable polling and live WebSocket options."""
+    """Handle configurable polling, on-demand stream duration, and 24/7 WebSocket mode."""
 
     async def async_step_init(
         self,
@@ -245,6 +316,15 @@ class Iqua2OptionsFlow(OptionsFlow):
             CONF_LIVE_STREAM_SECONDS,
             DEFAULT_LIVE_STREAM_SECONDS,
         )
+        cur_always_on = bool(
+            self.config_entry.options.get(
+                CONF_ALWAYS_ON_WEBSOCKET,
+                self.config_entry.data.get(
+                    CONF_ALWAYS_ON_WEBSOCKET,
+                    DEFAULT_ALWAYS_ON_WEBSOCKET,
+                ),
+            )
+        )
 
         schema = vol.Schema(
             {
@@ -252,6 +332,7 @@ class Iqua2OptionsFlow(OptionsFlow):
                     vol.Coerce(int),
                     vol.Range(min=MIN_SCAN_INTERVAL_MINUTES, max=MAX_SCAN_INTERVAL_MINUTES),
                 ),
+                vol.Required(CONF_ALWAYS_ON_WEBSOCKET, default=cur_always_on): bool,
                 vol.Required(CONF_LIVE_STREAM_SECONDS, default=cur_live): vol.All(
                     vol.Coerce(int),
                     vol.Range(min=30, max=1800),

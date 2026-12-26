@@ -12,24 +12,28 @@ from .exceptions import (
 )
 from .models import (
     AuthTokens,
+    CloudAlertItem,
     DeviceSetting,
     DeviceSettingOption,
     DeviceSnapshot,
+    RegenerationEvent,
     ValveStatus,
     VolumeUnit,
     WaterShutoffValve,
     WaterTreatmentAlerts,
     WeightUnit,
     decode_ws_valve_value,
+    parse_iso_datetime,
     redact_payload,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "API_BASE_URLS",
     "ApiRegion",
     "AuthTokens",
+    "CloudAlertItem",
     "DeviceSetting",
     "DeviceSettingOption",
     "DeviceSnapshot",
@@ -40,6 +44,7 @@ __all__ = [
     "Iqua2Error",
     "Iqua2LoginCodeRequiredError",
     "Iqua2RateLimitError",
+    "RegenerationEvent",
     "ValveStatus",
     "VolumeUnit",
     "WaterShutoffValve",
@@ -47,6 +52,7 @@ __all__ = [
     "WeightUnit",
     "__version__",
     "decode_ws_valve_value",
+    "parse_iso_datetime",
     "parse_ratelimit_policy",
     "redact_payload",
 ]

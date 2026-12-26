@@ -1,0 +1,24 @@
+wake_live_stream:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: iqua2
+    duration_seconds:
+      required: false
+      default: 300
+      selector:
+        number:
+          min: 15
+          max: 3600
+          unit_of_measurement: seconds
+          mode: box
+
+dismiss_alerts:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: iqua2

@@ -65,6 +65,14 @@ SELECT_DESCRIPTIONS: tuple[Iqua2SelectDescription, ...] = (
         entity_category=EntityCategory.CONFIG,
     ),
     Iqua2SelectDescription(
+        key="inlet_hardness",
+        setting_name="inlet_hardness",
+        translation_key="inlet_hardness",
+        icon="mdi:water-opacity",
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+    ),
+    Iqua2SelectDescription(
         key="feature_97_percent",
         setting_name="feature_97_percent",
         translation_key="feature_97_percent",

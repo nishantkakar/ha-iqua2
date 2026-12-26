@@ -1,4 +1,4 @@
-"""Switch platform for on-demand iQua2 live WebSocket flow streaming."""
+"""Switch platform for on-demand or continuous iQua2 live WebSocket flow streaming."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ async def async_setup_entry(
     entry: Iqua2ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the on-demand Live Flow Stream switch per device."""
+    """Set up the Live Flow Stream switch per device."""
     coordinator = entry.runtime_data
     async_add_entities(
         [Iqua2LiveStreamSwitch(coordinator, dev_id) for dev_id in coordinator.data]
@@ -26,7 +26,7 @@ async def async_setup_entry(
 
 
 class Iqua2LiveStreamSwitch(Iqua2Entity, SwitchEntity):
-    """Toggle an on-demand live WebSocket stream to wake real-time flow telemetry."""
+    """Toggle a live WebSocket stream to wake real-time flow telemetry."""
 
     _attr_translation_key = "live_flow_stream"
     _attr_icon = "mdi:broadcast"
@@ -45,8 +45,11 @@ class Iqua2LiveStreamSwitch(Iqua2Entity, SwitchEntity):
         return self.coordinator.is_live_stream_active(self._device_id)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Open the live WebSocket stream (auto-closes after configured timeout)."""
-        await self.coordinator.async_start_live_stream(self._device_id)
+        """Open the live WebSocket stream (continuous if 24/7 mode is enabled, else timed)."""
+        await self.coordinator.async_start_live_stream(
+            self._device_id,
+            continuous=self.coordinator.always_on_websocket,
+        )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Close the live WebSocket stream immediately."""

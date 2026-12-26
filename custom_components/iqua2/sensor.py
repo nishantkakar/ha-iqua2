@@ -35,6 +35,7 @@ class Iqua2SensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[DeviceSnapshot], Any]
     unit_fn: Callable[[DeviceSnapshot], str | None] | None = None
+    attrs_fn: Callable[[DeviceSnapshot], dict[str, Any] | None] | None = None
     exists_fn: Callable[[DeviceSnapshot], bool] = lambda _: True
 
 
@@ -60,6 +61,27 @@ def _mass_unit(snap: DeviceSnapshot) -> str:
         if snap.preferred_weight_unit == WeightUnit.KILOGRAMS
         else UnitOfMass.POUNDS
     )
+
+
+def _unread_alert_attrs(snap: DeviceSnapshot) -> dict[str, Any]:
+    if not snap.unread_alerts:
+        return {}
+    top = snap.unread_alerts[0]
+    return {
+        "latest_alert_title": top.title,
+        "latest_alert_message": top.message,
+        "latest_alert_level": top.level,
+        "latest_alert_type": top.alert_type,
+    }
+
+
+def _last_regen_attrs(snap: DeviceSnapshot) -> dict[str, Any]:
+    ev = snap.last_regeneration_event
+    if not ev:
+        return {}
+    return {
+        "last_cycle_duration_seconds": ev.duration_seconds,
+    }
 
 
 SENSOR_DESCRIPTIONS: tuple[Iqua2SensorDescription, ...] = (
@@ -173,6 +195,14 @@ SENSOR_DESCRIPTIONS: tuple[Iqua2SensorDescription, ...] = (
         value_fn=lambda s: s.out_of_salt_days,
     ),
     Iqua2SensorDescription(
+        key="out_of_salt_estimated_date",
+        translation_key="out_of_salt_estimated_date",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:calendar-alert",
+        exists_fn=lambda s: s.estimated_out_of_salt_at is not None,
+        value_fn=lambda s: s.estimated_out_of_salt_at,
+    ),
+    Iqua2SensorDescription(
         key="water_hardness",
         translation_key="water_hardness",
         icon="mdi:water-opacity",
@@ -195,6 +225,33 @@ SENSOR_DESCRIPTIONS: tuple[Iqua2SensorDescription, ...] = (
         translation_key="recharge_state",
         icon="mdi:autorenew",
         value_fn=lambda s: s.recharge_state,
+    ),
+    Iqua2SensorDescription(
+        key="media_valve_phase",
+        translation_key="media_valve_phase",
+        icon="mdi:cog-clockwise",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        exists_fn=lambda s: bool(s.current_media_valve_state),
+        value_fn=lambda s: s.current_media_valve_state,
+    ),
+    Iqua2SensorDescription(
+        key="regeneration_time_remaining",
+        translation_key="regeneration_time_remaining",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        suggested_unit_of_measurement=UnitOfTime.MINUTES,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:timer-sand",
+        value_fn=lambda s: s.regeneration_time_remaining_secs,
+    ),
+    Iqua2SensorDescription(
+        key="last_regeneration",
+        translation_key="last_regeneration",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:history",
+        attrs_fn=_last_regen_attrs,
+        exists_fn=lambda s: s.last_regeneration_at is not None,
+        value_fn=lambda s: s.last_regeneration_at,
     ),
     Iqua2SensorDescription(
         key="days_since_last_regeneration",
@@ -254,6 +311,45 @@ SENSOR_DESCRIPTIONS: tuple[Iqua2SensorDescription, ...] = (
             if s.preferred_weight_unit == WeightUnit.KILOGRAMS
             else s.total_salt_used_lbs
         ),
+    ),
+    Iqua2SensorDescription(
+        key="hardness_removed_since_regeneration",
+        translation_key="hardness_removed_since_regeneration",
+        device_class=SensorDeviceClass.WEIGHT,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=2,
+        unit_fn=_mass_unit,
+        exists_fn=lambda s: s.rock_removed_since_regen_lbs is not None,
+        value_fn=lambda s: (
+            s.rock_removed_since_regen_kg
+            if s.preferred_weight_unit == WeightUnit.KILOGRAMS
+            else s.rock_removed_since_regen_lbs
+        ),
+    ),
+    Iqua2SensorDescription(
+        key="total_hardness_removed",
+        translation_key="total_hardness_removed",
+        device_class=SensorDeviceClass.WEIGHT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=0,
+        unit_fn=_mass_unit,
+        exists_fn=lambda s: s.total_rock_removed_lbs is not None,
+        value_fn=lambda s: (
+            s.total_rock_removed_kg
+            if s.preferred_weight_unit == WeightUnit.KILOGRAMS
+            else s.total_rock_removed_lbs
+        ),
+    ),
+    Iqua2SensorDescription(
+        key="unread_alerts",
+        translation_key="unread_alerts",
+        icon="mdi:bell-badge-outline",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        attrs_fn=_unread_alert_attrs,
+        value_fn=lambda s: s.unread_alerts_count,
     ),
     Iqua2SensorDescription(
         key="days_in_operation",
@@ -327,3 +423,10 @@ class Iqua2SensorEntity(Iqua2Entity, SensorEntity):
     def native_value(self) -> Any:
         """Return the sensor value."""
         return self.entity_description.value_fn(self.snapshot)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return optional extra state attributes for this sensor."""
+        if self.entity_description.attrs_fn is not None:
+            return self.entity_description.attrs_fn(self.snapshot)
+        return None

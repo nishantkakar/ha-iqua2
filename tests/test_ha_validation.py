@@ -1,9 +1,11 @@
-"""Validation tests for ha-iqua2 manifest, HACS metadata, translations parity, blueprints, and vendored library."""
+"""Validation tests for ha-iqua2 manifest, HACS metadata, brand icons, services, translations parity, blueprints, and vendored library."""
 
 from __future__ import annotations
 
 import ast
+import importlib
 import json
+import struct
 import sys
 from pathlib import Path
 
@@ -16,16 +18,41 @@ def test_manifest_and_hacs_json() -> None:
     assert manifest["domain"] == "iqua2"
     assert manifest["config_flow"] is True
     assert manifest["iot_class"] == "cloud_polling"
-    assert "version" in manifest
+    assert manifest["version"] == "0.2.0"
 
     hacs = json.loads((ROOT / "hacs.json").read_text())
     assert hacs["name"] == manifest["name"]
+
+
+def test_brand_png_assets_exist_and_dimensions() -> None:
+    brand_dir = COMP_DIR / "brand"
+    expected = {
+        "icon.png": (256, 256),
+        "logo.png": (256, 256),
+        "icon@2x.png": (512, 512),
+        "logo@2x.png": (512, 512),
+    }
+    for fname, (exp_w, exp_h) in expected.items():
+        path = brand_dir / fname
+        assert path.is_file(), f"Missing brand asset {fname}"
+        data = path.read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n"
+        width, height = struct.unpack(">II", data[16:24])
+        assert (width, height) == (exp_w, exp_h)
 
 
 def test_strings_and_en_translations_match() -> None:
     strings = json.loads((COMP_DIR / "strings.json").read_text())
     en_trans = json.loads((COMP_DIR / "translations" / "en.json").read_text())
     assert strings == en_trans
+
+
+def test_services_yaml_matches_strings() -> None:
+    services_text = (COMP_DIR / "services.yaml").read_text()
+    strings = json.loads((COMP_DIR / "strings.json").read_text())
+    for svc_name in ("wake_live_stream", "dismiss_alerts"):
+        assert f"{svc_name}:" in services_text
+        assert svc_name in strings["services"]
 
 
 def test_all_python_files_parse_and_translation_keys_exist() -> None:
@@ -90,11 +117,10 @@ def test_vendored_aioiqua2_imports_cleanly() -> None:
     assert (vendor_dir / "aioiqua2" / "client.py").is_file()
     sys.path.insert(0, str(vendor_dir))
     try:
-        import importlib
-
         vendored = importlib.import_module("aioiqua2")
+        assert vendored.__version__ == "0.2.0"
         assert vendored.ApiRegion.IQUA2.value == "iqua2"
         assert vendored.ValveStatus.OPEN.value == "open"
-        assert vendored.DeviceSnapshot is not None
+        assert vendored.RegenerationEvent is not None
     finally:
         sys.path.remove(str(vendor_dir))

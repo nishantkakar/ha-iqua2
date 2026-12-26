@@ -6,6 +6,7 @@ try:
     from aioiqua2 import (  # type: ignore[import-not-found]
         ApiRegion,
         AuthTokens,
+        CloudAlertItem,
         DeviceSetting,
         DeviceSnapshot,
         Iqua2AuthError,
@@ -15,6 +16,7 @@ try:
         Iqua2Error,
         Iqua2LoginCodeRequiredError,
         Iqua2RateLimitError,
+        RegenerationEvent,
         ValveStatus,
         VolumeUnit,
         WeightUnit,
@@ -24,6 +26,7 @@ except ImportError:
     from .vendor.aioiqua2 import (
         ApiRegion,
         AuthTokens,
+        CloudAlertItem,
         DeviceSetting,
         DeviceSnapshot,
         Iqua2AuthError,
@@ -33,6 +36,7 @@ except ImportError:
         Iqua2Error,
         Iqua2LoginCodeRequiredError,
         Iqua2RateLimitError,
+        RegenerationEvent,
         ValveStatus,
         VolumeUnit,
         WeightUnit,
@@ -42,6 +46,7 @@ except ImportError:
 __all__ = [
     "ApiRegion",
     "AuthTokens",
+    "CloudAlertItem",
     "DeviceSetting",
     "DeviceSnapshot",
     "Iqua2AuthError",
@@ -51,6 +56,7 @@ __all__ = [
     "Iqua2Error",
     "Iqua2LoginCodeRequiredError",
     "Iqua2RateLimitError",
+    "RegenerationEvent",
     "ValveStatus",
     "VolumeUnit",
     "WeightUnit",

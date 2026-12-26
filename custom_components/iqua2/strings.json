@@ -7,6 +7,16 @@
         "data": {
           "email": "Email",
           "password": "Password",
+          "region": "Cloud Platform",
+          "always_on_websocket": "Enable Always-On 24/7 Live WebSocket flow streaming"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure iQua2 Account",
+        "description": "Update your account email, password, or cloud platform.",
+        "data": {
+          "email": "Email",
+          "password": "Password",
           "region": "Cloud Platform"
         }
       },
@@ -35,7 +45,8 @@
     "abort": {
       "already_configured": "This account is already configured.",
       "no_devices": "No water treatment devices were found on this account.",
-      "reauth_successful": "Re-authentication was successful."
+      "reauth_successful": "Re-authentication was successful.",
+      "reconfigure_successful": "Reconfiguration was successful."
     }
   },
   "options": {
@@ -44,7 +55,34 @@
         "title": "iQua2 Options",
         "data": {
           "scan_interval_minutes": "Polling interval (minutes)",
+          "always_on_websocket": "Enable Always-On 24/7 Live WebSocket flow streaming",
           "live_stream_seconds": "On-demand Live Flow Stream duration (seconds)"
+        }
+      }
+    }
+  },
+  "services": {
+    "wake_live_stream": {
+      "name": "Wake live flow stream",
+      "description": "Opens a temporary real-time WebSocket stream to wake instantaneous water flow and valve telemetry.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Optional target iQua2 device (defaults to all configured iQua2 devices)."
+        },
+        "duration_seconds": {
+          "name": "Duration (seconds)",
+          "description": "How long to keep the live WebSocket open (15 to 3600 seconds)."
+        }
+      }
+    },
+    "dismiss_alerts": {
+      "name": "Dismiss all cloud alerts",
+      "description": "Marks all unread cloud alerts as read on the iQua2 device.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Optional target iQua2 device (defaults to all configured iQua2 devices)."
         }
       }
     }
@@ -83,6 +121,9 @@
       "out_of_salt_days": {
         "name": "Estimated out-of-salt days"
       },
+      "out_of_salt_estimated_date": {
+        "name": "Estimated out-of-salt date"
+      },
       "water_hardness": {
         "name": "Inlet water hardness"
       },
@@ -100,6 +141,15 @@
       "recharge_state": {
         "name": "Recharge state"
       },
+      "media_valve_phase": {
+        "name": "Media valve phase"
+      },
+      "regeneration_time_remaining": {
+        "name": "Regeneration time remaining"
+      },
+      "last_regeneration": {
+        "name": "Last regeneration"
+      },
       "days_since_last_regeneration": {
         "name": "Days since last regeneration"
       },
@@ -114,6 +164,15 @@
       },
       "total_salt_used": {
         "name": "Total salt used"
+      },
+      "hardness_removed_since_regeneration": {
+        "name": "Hardness removed since last regeneration"
+      },
+      "total_hardness_removed": {
+        "name": "Total hardness removed"
+      },
+      "unread_alerts": {
+        "name": "Unread cloud alerts"
       },
       "days_in_operation": {
         "name": "Days in operation"
@@ -163,6 +222,9 @@
       },
       "cancel_scheduled_regeneration": {
         "name": "Cancel scheduled regeneration"
+      },
+      "dismiss_alerts": {
+        "name": "Dismiss all alerts"
       }
     },
     "switch": {
@@ -188,6 +250,9 @@
       },
       "flow_monitor_alert_time": {
         "name": "Continuous flow alert duration"
+      },
+      "inlet_hardness": {
+        "name": "Inlet water hardness setting"
       },
       "feature_97_percent": {
         "name": "97% recharge feature"

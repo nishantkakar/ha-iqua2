@@ -30,7 +30,14 @@ from .exceptions import (
     Iqua2LoginCodeRequiredError,
     Iqua2RateLimitError,
 )
-from .models import AuthTokens, DeviceSnapshot, decode_ws_valve_value
+from .models import (
+    AuthTokens,
+    CloudAlertItem,
+    DeviceSnapshot,
+    RegenerationEvent,
+    decode_ws_valve_value,
+    parse_iso_datetime,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -91,7 +98,9 @@ class Iqua2Client:
     ) -> None:
         self._email = email.strip()
         self._password = password
-        self._region = ApiRegion(region) if region in ApiRegion._value2member_map_ else ApiRegion.IQUA2
+        self._region = (
+            ApiRegion(region) if region in ApiRegion._value2member_map_ else ApiRegion.IQUA2
+        )
         self._api_base_url = (api_base_url or API_BASE_URLS[self._region]).rstrip("/")
         self._session = session
         self._owns_session = session is None
@@ -120,6 +129,11 @@ class Iqua2Client:
     def tokens(self) -> AuthTokens | None:
         """Return current authentication tokens (if logged in)."""
         return self._tokens
+
+    @property
+    def refill_interval_seconds(self) -> float:
+        """Return the current adaptive token-bucket refill interval in seconds."""
+        return self._refill_interval_seconds
 
     async def __aenter__(self) -> Self:
         await self._ensure_session()
@@ -212,7 +226,9 @@ class Iqua2Client:
                         retry_after=self._refill_interval_seconds,
                     )
                 if resp.status != 200:
-                    raise Iqua2ConnectionError(f"Login failed with HTTP {resp.status}: {body_text[:200]}")
+                    raise Iqua2ConnectionError(
+                        f"Login failed with HTTP {resp.status}: {body_text[:200]}"
+                    )
                 data = json.loads(body_text)
         except aiohttp.ClientError as err:
             raise Iqua2ConnectionError(f"Network error during login: {err}") from err
@@ -293,7 +309,10 @@ class Iqua2Client:
             ) as resp:
                 self._update_rate_limits(resp.headers)
                 if resp.status != 200:
-                    _LOGGER.debug("Token refresh returned HTTP %s; falling back to full login", resp.status)
+                    _LOGGER.debug(
+                        "Token refresh returned HTTP %s; falling back to full login",
+                        resp.status,
+                    )
                     return await self.login(refresh_hours=refresh_hours)
                 data = await resp.json()
         except aiohttp.ClientError as err:
@@ -418,26 +437,95 @@ class Iqua2Client:
         except Iqua2ConnectionError as err:
             raise Iqua2CommandError(f"Failed updating setting {setting_name}: {err}") from err
 
+    async def get_latest_regeneration_event(self, device_id: str) -> RegenerationEvent | None:
+        """Fetch the most recent regeneration event via `GET /devices/{id}/regeneration-events`."""
+        data = await self._request("GET", f"/devices/{device_id}/regeneration-events?page=1&per_page=1")
+        items = data.get("data")
+        if not isinstance(items, list) or not items:
+            return None
+        first = items[0]
+        if not isinstance(first, dict):
+            return None
+        return RegenerationEvent(
+            event_id=str(first.get("id") or ""),
+            start_time=parse_iso_datetime(first.get("start_time")),
+            end_time=parse_iso_datetime(first.get("end_time")),
+        )
+
+    async def get_device_alerts(
+        self,
+        device_id: str,
+        *,
+        status: str = "unread",
+        per_page: int = 10,
+    ) -> tuple[int, list[CloudAlertItem]]:
+        """Fetch cloud alerts for a device via `GET /devices/{id}/alerts`."""
+        data = await self._request(
+            "GET",
+            f"/devices/{device_id}/alerts?status={status}&page=1&per_page={per_page}",
+        )
+        total = int(data.get("total") or 0)
+        raw_alerts = data.get("alerts") or []
+        parsed: list[CloudAlertItem] = []
+        for item in raw_alerts:
+            if not isinstance(item, dict):
+                continue
+            parsed.append(
+                CloudAlertItem(
+                    alert_id=str(item.get("id") or ""),
+                    alert_type=str(item.get("type") or ""),
+                    title=str(item.get("title") or ""),
+                    message=str(item.get("message") or ""),
+                    level=str(item.get("level") or "info"),
+                    timestamp=parse_iso_datetime(item.get("timestamp")),
+                    is_read=bool(item.get("is_read", False)),
+                )
+            )
+        return total, parsed
+
+    async def mark_all_alerts_as_read(self, device_id: str) -> dict[str, Any]:
+        """Dismiss/mark all cloud alerts read via `PUT /devices/{id}/alerts/mark-all-as-read`."""
+        try:
+            return await self._request("PUT", f"/devices/{device_id}/alerts/mark-all-as-read")
+        except Iqua2ConnectionError as err:
+            raise Iqua2CommandError(
+                f"Failed marking alerts as read on device {device_id}: {err}"
+            ) from err
+
     async def get_device_snapshot(
         self,
         device_id: str,
         *,
         include_settings: bool = False,
+        include_extended: bool = False,
         realtime_overrides: dict[str, dict[str, Any]] | None = None,
     ) -> DeviceSnapshot:
-        """Fetch and normalize full telemetry, valve state, alerts, and optional settings."""
-        if include_settings:
-            device, settings = await asyncio.gather(
-                self.get_device_detail(device_id),
-                self.get_device_settings(device_id),
-            )
-        else:
-            device = await self.get_device_detail(device_id)
-            settings = None
+        """Fetch and normalize full telemetry, valve state, alerts, and optional settings/events."""
+        device = await self.get_device_detail(device_id)
+        settings = await self.get_device_settings(device_id) if include_settings else None
+        latest_regen: RegenerationEvent | None = None
+        unread_total: int | None = None
+        unread_items: list[CloudAlertItem] | None = None
+
+        if include_extended:
+            try:
+                latest_regen = await self.get_latest_regeneration_event(device_id)
+            except Iqua2Error as err:
+                _LOGGER.debug("Non-fatal error fetching regeneration events: %s", err)
+            try:
+                unread_total, unread_items = await self.get_device_alerts(
+                    device_id, status="unread", per_page=5
+                )
+            except Iqua2Error as err:
+                _LOGGER.debug("Non-fatal error fetching unread alerts: %s", err)
+
         return DeviceSnapshot.from_api(
             device,
             settings_payload=settings,
             realtime_overrides=realtime_overrides,
+            latest_regen_event=latest_regen,
+            unread_alerts_total=unread_total,
+            unread_alerts=unread_items,
         )
 
     async def send_command(
@@ -579,7 +667,6 @@ class Iqua2Client:
                                 "false",
                                 "False",
                             ):
-                                # Device ended active streaming window
                                 return
                     elif msg.type in (
                         aiohttp.WSMsgType.CLOSED,
@@ -593,3 +680,46 @@ class Iqua2Client:
             raise Iqua2ConnectionError(f"WebSocket handshake failed: {err}") from err
         except aiohttp.ClientError as err:
             raise Iqua2ConnectionError(f"WebSocket error: {err}") from err
+
+    async def run_continuous_live_stream(
+        self,
+        device_id: str,
+        on_property: PropertyCallback,
+        *,
+        stop_event: asyncio.Event,
+    ) -> None:
+        """Maintain an Always-On 24/7 WebSocket connection with rate-limit-aware backoff."""
+        backoff = self._refill_interval_seconds
+        max_backoff = 1800.0
+        session_max_seconds = 3300.0 if self._region == ApiRegion.IQUA2 else 175.0
+
+        while not stop_event.is_set():
+            try:
+                await self.stream_live_updates(
+                    device_id,
+                    on_property,
+                    duration_seconds=session_max_seconds,
+                    stop_event=stop_event,
+                )
+                backoff = self._refill_interval_seconds
+                if not stop_event.is_set():
+                    # Brief pause before opening next session window
+                    try:
+                        await asyncio.wait_for(stop_event.wait(), timeout=2.0)
+                    except TimeoutError:
+                        pass
+            except Iqua2RateLimitError as rl_err:
+                wait_s = max(rl_err.retry_after, backoff)
+                _LOGGER.debug("24/7 WS stream rate-limited; backing off %.1fs", wait_s)
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=wait_s)
+                except TimeoutError:
+                    pass
+                backoff = min(wait_s * 2, max_backoff)
+            except Iqua2Error as err:
+                _LOGGER.debug("24/7 WS stream error (%s); retrying in %.1fs", err, backoff)
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=backoff)
+                except TimeoutError:
+                    pass
+                backoff = min(backoff * 2, max_backoff)

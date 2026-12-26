@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -67,6 +67,35 @@ class WaterShutoffValve:
 
 
 @dataclass(slots=True)
+class CloudAlertItem:
+    """Notification item returned by `GET /devices/{id}/alerts`."""
+
+    alert_id: str
+    alert_type: str
+    title: str
+    message: str
+    level: str
+    timestamp: datetime | None
+    is_read: bool
+
+
+@dataclass(slots=True)
+class RegenerationEvent:
+    """Historical regeneration cycle returned by `GET /devices/{id}/regeneration-events`."""
+
+    event_id: str
+    start_time: datetime | None
+    end_time: datetime | None
+
+    @property
+    def duration_seconds(self) -> int | None:
+        """Return elapsed duration of this regeneration cycle in seconds."""
+        if self.start_time and self.end_time and self.end_time >= self.start_time:
+            return int((self.end_time - self.start_time).total_seconds())
+        return None
+
+
+@dataclass(slots=True)
 class WaterTreatmentAlerts:
     """Alert flags reported by the softener."""
 
@@ -116,6 +145,22 @@ class AuthTokens:
     refresh_token: str | None = None
     user_id: str | None = None
     expires_at: float | None = None
+
+
+def parse_iso_datetime(val: Any) -> datetime | None:
+    """Parse an ISO-8601 timestamp string into a timezone-aware UTC datetime."""
+    if not val or not isinstance(val, str):
+        return None
+    try:
+        cleaned = val.strip()
+        if cleaned.endswith("Z"):
+            cleaned = cleaned[:-1] + "+00:00"
+        dt = datetime.fromisoformat(cleaned)
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
+    except ValueError:
+        return None
 
 
 def _extract_unit_value(
@@ -230,6 +275,7 @@ class DeviceSnapshot:
     salt_level_percent: float | None
     salt_level_tenths: float | None
     out_of_salt_days: int | None
+    estimated_out_of_salt_at: datetime | None
     hardness_gpg: int | None
     total_salt_used_lbs: float | None
     total_salt_used_kg: float | None
@@ -250,6 +296,8 @@ class DeviceSnapshot:
     total_regenerations: int | None
     manual_regenerations: int | None
     days_since_last_regeneration: int | None
+    last_regeneration_at: datetime | None
+    last_regeneration_event: RegenerationEvent | None
     avg_days_between_regenerations: float | None
     days_in_operation: int | None
     power_outage_count: int | None
@@ -259,6 +307,8 @@ class DeviceSnapshot:
     # Whole-house Shutoff Valve & Alerts
     water_shutoff_valve: WaterShutoffValve
     alerts: WaterTreatmentAlerts
+    unread_alerts_count: int = 0
+    unread_alerts: list[CloudAlertItem] = field(default_factory=list)
     settings: dict[str, DeviceSetting] = field(default_factory=dict)
     updated_at: datetime = field(default_factory=lambda: datetime.now(tz=UTC))
     raw_device: dict[str, Any] = field(default_factory=dict, repr=False)
@@ -287,8 +337,15 @@ class DeviceSnapshot:
         device: dict[str, Any],
         settings_payload: dict[str, Any] | None = None,
         realtime_overrides: dict[str, dict[str, Any]] | None = None,
+        latest_regen_event: RegenerationEvent | None = None,
+        unread_alerts_total: int | None = None,
+        unread_alerts: list[CloudAlertItem] | None = None,
+        now_utc: datetime | None = None,
     ) -> DeviceSnapshot:
         """Construct a normalized DeviceSnapshot from raw `/detail-or-summary` JSON."""
+        ref_now = now_utc or datetime.now(tz=UTC)
+        today_midnight_utc = ref_now.replace(hour=0, minute=0, second=0, microsecond=0)
+
         props: dict[str, dict[str, Any]] = dict(device.get("properties") or {})
         if realtime_overrides:
             for pname, pdata in realtime_overrides.items():
@@ -319,7 +376,16 @@ class DeviceSnapshot:
             manufacturer = sales_channel
         else:
             manufacturer = "EcoWater Systems"
-            for brand in ("Whirlpool", "Rheem", "NorthStar", "Morton", "Kenmore", "Viessmann", "Aquahome", "EcoWater"):
+            for brand in (
+                "Whirlpool",
+                "Rheem",
+                "NorthStar",
+                "Morton",
+                "Kenmore",
+                "Viessmann",
+                "Aquahome",
+                "EcoWater",
+            ):
                 if brand.lower() in model_str.lower():
                     manufacturer = brand
                     break
@@ -427,7 +493,15 @@ class DeviceSnapshot:
         salt_tenths_raw = _num(pval("salt_level_tenths"))
         salt_eighths = round(salt_tenths_raw / 10.0, 1) if salt_tenths_raw is not None else None
 
-        # Salt mass & rock removed (note: avg_salt_per_regen_lbs is reported in thousandths!)
+        out_of_salt_days = _int(pval("out_of_salt_estimate_days"))
+        # Floored to midnight UTC so timestamp sensors do not jitter on every poll
+        estimated_out_of_salt_at = (
+            today_midnight_utc + timedelta(days=out_of_salt_days)
+            if out_of_salt_days is not None and out_of_salt_days >= 0
+            else None
+        )
+
+        # Salt mass & rock removed
         tot_salt_prop = props.get("total_salt_use_lbs")
         tot_salt_lbs = _extract_unit_value(tot_salt_prop, ("pounds", "lbs"))
         if tot_salt_lbs is None:
@@ -452,7 +526,6 @@ class DeviceSnapshot:
         rock_since_raw = _extract_unit_value(rock_since_prop, ("pounds", "lbs"))
         if rock_since_raw is None:
             rock_since_raw = _num(pval("rock_removed_since_rech_lbs"))
-        # Softener firmware reports rock_removed_since_rech_lbs in thousandths of a lb (e.g. 2720 -> 2.72 lbs)
         rock_since_lbs = (
             round(rock_since_raw / 1000.0, 3) if rock_since_raw is not None else None
         )
@@ -484,11 +557,28 @@ class DeviceSnapshot:
         )
         media_valve_state = recharge_obj.get("current_valve_state")
 
+        days_since_last_regen = (
+            _int(wt.get("days_since_last_recharge"))
+            if wt.get("days_since_last_recharge") is not None
+            else _int(pval("days_since_last_regen"))
+        )
+
+        # Prefer exact UTC timestamp from `/regeneration-events`; fallback to floored day offset
+        last_regen_at: datetime | None = None
+        if latest_regen_event and (latest_regen_event.end_time or latest_regen_event.start_time):
+            last_regen_at = latest_regen_event.end_time or latest_regen_event.start_time
+        elif days_since_last_regen is not None and days_since_last_regen >= 0:
+            last_regen_at = today_midnight_utc - timedelta(days=days_since_last_regen)
+
         avg_days_raw = _num(pval("avg_days_between_regens"))
         avg_days_regen = round(avg_days_raw / 100.0, 2) if avg_days_raw is not None else None
 
         # Water Shutoff Valve
-        wsov_block = wt.get("water_shutoff_valve") if isinstance(wt.get("water_shutoff_valve"), dict) else {}
+        wsov_block = (
+            wt.get("water_shutoff_valve")
+            if isinstance(wt.get("water_shutoff_valve"), dict)
+            else {}
+        )
         wsov_installed = bool(
             wsov_block.get("is_installed")
             or ("wsov" in (wt.get("features") or []))
@@ -500,8 +590,11 @@ class DeviceSnapshot:
         except ValueError:
             valve_status = ValveStatus.NOT_INSTALLED if not wsov_installed else ValveStatus.UNKNOWN
 
-        # Apply real-time WebSocket override for valve position when not in error state
-        if realtime_overrides and WS_VALVE_PROPERTY in realtime_overrides and valve_status != ValveStatus.ERROR:
+        if (
+            realtime_overrides
+            and WS_VALVE_PROPERTY in realtime_overrides
+            and valve_status != ValveStatus.ERROR
+        ):
             rt_valve = decode_ws_valve_value(realtime_overrides[WS_VALVE_PROPERTY].get("value"))
             if rt_valve is not None:
                 valve_status = rt_valve
@@ -531,8 +624,9 @@ class DeviceSnapshot:
             if isinstance(wt.get("water_treatment_status"), dict)
             else {}
         )
+        badge_count = _int(wt_status.get("alert_badge_count"), 0) or 0
         alerts = WaterTreatmentAlerts(
-            alert_badge_count=_int(wt_status.get("alert_badge_count"), 0) or 0,
+            alert_badge_count=badge_count,
             flow_monitor_alert=bool(
                 wt_status.get("flow_monitor_alert", _int(pval("flow_monitor_alert"), 0) == 1)
             ),
@@ -590,6 +684,9 @@ class DeviceSnapshot:
             )
 
         is_online = bool(device.get("is_online", pval("_internal_is_online", True)))
+        effective_unread_count = (
+            unread_alerts_total if unread_alerts_total is not None else badge_count
+        )
 
         return cls(
             device_id=str(device["id"]),
@@ -601,7 +698,9 @@ class DeviceSnapshot:
             part_number=part_number,
             firmware_version=firmware,
             wifi_firmware_version=wifi_fw,
-            system_type=str(device.get("system_type_display") or device.get("system_type") or "Water Softener"),
+            system_type=str(
+                device.get("system_type_display") or device.get("system_type") or "Water Softener"
+            ),
             is_online=is_online,
             preferred_volume_unit=vol_unit,
             preferred_weight_unit=wt_unit,
@@ -621,7 +720,8 @@ class DeviceSnapshot:
             salt_monitoring_enabled=salt_monitoring,
             salt_level_percent=salt_pct,
             salt_level_tenths=salt_eighths,
-            out_of_salt_days=_int(pval("out_of_salt_estimate_days")),
+            out_of_salt_days=out_of_salt_days,
+            estimated_out_of_salt_at=estimated_out_of_salt_at,
             hardness_gpg=_int(pval("hardness_grains")),
             total_salt_used_lbs=tot_salt_lbs,
             total_salt_used_kg=tot_salt_kg,
@@ -639,18 +739,20 @@ class DeviceSnapshot:
             current_media_valve_state=media_valve_state,
             total_regenerations=_int(wt.get("total_recharges")) or _int(pval("total_regens")),
             manual_regenerations=_int(pval("manual_regens")),
-            days_since_last_regeneration=(
-                _int(wt.get("days_since_last_recharge"))
-                if wt.get("days_since_last_recharge") is not None
-                else _int(pval("days_since_last_regen"))
-            ),
+            days_since_last_regeneration=days_since_last_regen,
+            last_regeneration_at=last_regen_at,
+            last_regeneration_event=latest_regen_event,
             avg_days_between_regenerations=avg_days_regen,
             days_in_operation=_int(wt.get("days_powered_up")) or _int(pval("days_in_operation")),
             power_outage_count=_int(pval("power_outage_count")),
-            wifi_rssi_dbm=_int(wt.get("rf_signal_strength_dbm")) or _int(pval("rf_signal_strength_dbm")),
+            wifi_rssi_dbm=_int(wt.get("rf_signal_strength_dbm"))
+            or _int(pval("rf_signal_strength_dbm")),
             aux_control_type=_int(pval("aux_control_type_enum")),
             water_shutoff_valve=valve,
             alerts=alerts,
+            unread_alerts_count=effective_unread_count,
+            unread_alerts=list(unread_alerts or []),
             settings=parsed_settings,
+            updated_at=ref_now,
             raw_device=device,
         )

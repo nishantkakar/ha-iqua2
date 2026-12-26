@@ -68,7 +68,11 @@ async def _async_main(args: argparse.Namespace) -> int:
         dev_id = str(devices[0]["id"])
 
         if args.command == "status":
-            snap = await client.get_device_snapshot(dev_id, include_settings=True)
+            snap = await client.get_device_snapshot(
+                dev_id,
+                include_settings=True,
+                include_extended=True,
+            )
             print(f"Device:       {snap.manufacturer} — {snap.model} ({snap.part_number or 'N/A'})")
             print(f"Online:       {snap.is_online} (RSSI: {snap.wifi_rssi_dbm} dBm)")
             print(f"Firmware:     {snap.firmware_version} | Wi-Fi: {snap.wifi_firmware_version}")
@@ -96,16 +100,18 @@ async def _async_main(args: argparse.Namespace) -> int:
             )
             print(
                 f"Salt Level:   {snap.salt_level_percent}% "
-                f"(~{snap.out_of_salt_days} days remaining) | Hardness: {snap.hardness_gpg} GPG"
+                f"(~{snap.out_of_salt_days} days remaining, est. {snap.estimated_out_of_salt_at}) | "
+                f"Hardness: {snap.hardness_gpg} GPG"
             )
             print(
-                f"Regeneration: state={snap.recharge_state} | "
-                f"{snap.days_since_last_regeneration}d since last | "
+                f"Regeneration: state={snap.recharge_state} (phase={snap.current_media_valve_state}) | "
+                f"last={snap.last_regeneration_at} ({snap.days_since_last_regeneration}d ago) | "
                 f"{snap.total_regenerations} total (avg every {snap.avg_days_between_regenerations}d, "
                 f"{snap.avg_salt_per_regen_lbs} lbs/regen)"
             )
             print(
-                f"Alerts:       leak/flow={snap.alerts.flow_monitor_alert} "
+                f"Alerts:       unread={snap.unread_alerts_count} | "
+                f"leak/flow={snap.alerts.flow_monitor_alert} "
                 f"low_salt={snap.alerts.low_salt_alert} "
                 f"resin={snap.alerts.resin_alert} "
                 f"error={snap.alerts.error_code_alert}"
